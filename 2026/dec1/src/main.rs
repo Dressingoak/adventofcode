@@ -13,12 +13,18 @@ fn main() -> Result<()> {
     }
     let mut ids: Vec<_> = ids.into_iter().collect::<Vec<_>>();
     ids.sort_by(|&a, &b| a.1.cmp(&b.1));
-    let mut n = 1;
-    ids.into_iter()
+    let mut greatest = 1;
+    let mut least = 1;
+    ids.iter()
         .rev()
         .take(3)
         .map(|(id, _)| id)
-        .for_each(|m| n *= m);
-    println!("Dec 1, part 1: {n}");
+        .for_each(|id| greatest *= id);
+    println!("Dec 1, part 1: {greatest}");
+    ids.into_iter()
+        .take(3)
+        .map(|(id, _)| id)
+        .for_each(|id| least *= id);
+    println!("Dec 1, part 2: {least}");
     Ok(())
 }
