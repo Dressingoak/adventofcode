@@ -55,6 +55,35 @@ impl PointSet {
         }
         count
     }
+
+    fn count_rotated_squares(&self) -> u32 {
+        let mut count = 0;
+        for &Point { i: i1, j: j1 } in &self.points {
+            for &Point { i: i2, j: j2 } in &self.points {
+                if i2 >= i1 && j2 > j1 {
+                    let dist_i = i2 - i1;
+                    let dist_j = j2 - j1;
+                    let i3 = i2 + dist_j;
+                    if dist_i > j2 {
+                        continue;
+                    }
+                    let j3 = j2 - dist_i;
+                    if dist_i > i3 {
+                        continue;
+                    }
+                    let i4 = i3 - dist_i;
+                    if dist_j > j3 {
+                        continue;
+                    }
+                    let j4 = j3 - dist_j;
+                    if self.contains((i3, j3).into()) && self.contains((i4, j4).into()) {
+                        count += 1
+                    }
+                }
+            }
+        }
+        count
+    }
 }
 
 fn main() -> Result<()> {
@@ -72,5 +101,9 @@ fn main() -> Result<()> {
     let squares = points.count_squares();
 
     println!("Dec 3, part 1: {squares}");
+
+    let rotated_squares = points.count_rotated_squares();
+
+    println!("Dec 3, part 1: {rotated_squares}");
     Ok(())
 }
