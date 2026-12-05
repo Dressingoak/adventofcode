@@ -1,108 +1,75 @@
 use anyhow::{Result, bail};
-use std::env;
+use std::{collections::HashSet, env, fmt::Display};
 use utils::read_lines;
 
-struct SquareCornersIter {
-    height: usize,
-    width: usize,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct Point {
     i: usize,
     j: usize,
-    dist: usize,
 }
 
-impl SquareCornersIter {
-    fn from_rect(width: usize, height: usize) -> Self {
-        assert!(width >= 2 && height >= 2);
+impl From<(usize, usize)> for Point {
+    fn from((i, j): (usize, usize)) -> Self {
+        Self { i, j }
+    }
+}
+
+impl Display for Point {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "({},{})", self.i, self.j)
+    }
+}
+
+struct PointSet {
+    points: HashSet<Point>,
+}
+
+impl PointSet {
+    fn new() -> Self {
         Self {
-            height,
-            width,
-            i: 0,
-            j: 0,
-            dist: 0,
+            points: HashSet::new(),
         }
     }
-}
 
-impl Iterator for SquareCornersIter {
-    type Item = [(usize, usize); 4];
-
-    fn next(&mut self) -> Option<Self::Item> {
-        let Self {
-            height,
-            width,
-            i,
-            j,
-            dist,
-        } = *self;
-        self.dist += 1;
-        if (i + dist + 1 < height) && (j + dist + 1 < width) {
-        } else {
-            if j < width - 2 {
-                self.j += 1;
-                self.dist = 1;
-            } else {
-                if i < height - 2 {
-                    self.i += 1;
-                    self.j = 0;
-                    self.dist = 1;
-                } else {
-                    return None;
-                }
-            }
-        }
-        let Self { i, j, dist, .. } = *self;
-        let k = i + dist;
-        let l = j + dist;
-        Some([(i, j), (i, l), (k, j), (k, l)])
+    fn add(&mut self, point: impl Into<Point>) {
+        self.points.insert(point.into());
     }
-}
 
-struct Trees {
-    postions: Vec<Vec<bool>>,
-}
-
-impl Trees {
-    fn get(&self, i: usize, j: usize) -> bool {
-        let row = self.postions.get(i).expect("Out of bounds");
-        *row.get(j).expect("Out of bounds")
+    fn contains(&self, point: Point) -> bool {
+        self.points.contains(&point)
     }
 
     fn count_squares(&self) -> u32 {
-        let rows = self.postions.len();
-        let cols = self
-            .postions
-            .get(0)
-            .expect("Expected at least one row")
-            .len();
-        SquareCornersIter::from_rect(cols, rows)
-            .map(|square| {
-                if square.iter().all(|&(i, j)| self.get(i, j)) {
-                    1
-                } else {
-                    0
+        let mut count = 0;
+        for &Point { i: i1, j: j1 } in &self.points {
+            for &Point { i: i2, j: j2 } in &self.points {
+                if i1 == i2 && j2 > j1 {
+                    let dist = j2 - j1;
+                    if self.contains((i1 + dist, j2).into())
+                        && self.contains((i1 + dist, j1).into())
+                    {
+                        count += 1
+                    }
                 }
-            })
-            .sum()
+            }
+        }
+        count
     }
 }
 
 fn main() -> Result<()> {
     let filename = env::args().nth(1).expect("Filename should be set");
-    let mut rows = Vec::new();
-    for line in read_lines(&filename)? {
-        let mut cols = Vec::new();
-        for c in line?.chars() {
-            let is_tree = match c {
-                '#' => true,
-                '.' => false,
+    let mut points = PointSet::new();
+    for (i, line) in read_lines(&filename)?.enumerate() {
+        for (j, c) in line?.chars().enumerate() {
+            match c {
+                '#' => points.add((i, j)),
+                '.' => {}
                 _ => bail!("Expected # or ., got {c}"),
             };
-            cols.push(is_tree);
         }
-        rows.push(cols);
     }
-    let trees = Trees { postions: rows };
-    let squares = trees.count_squares();
+    let squares = points.count_squares();
 
     println!("Dec 3, part 1: {squares}");
     Ok(())
