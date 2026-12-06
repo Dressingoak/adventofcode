@@ -104,17 +104,33 @@ fn explore(known: &mut HashSet<u32>, buttons: &[Button], value: u32, left: u32) 
     }
 }
 
+fn explore_all(known: &mut HashSet<u32>, buttons: &[Button], value: u32) {
+    known.insert(value);
+    for button in buttons {
+        let new = button.apply(value);
+        if new > 9999 || known.contains(&new) {
+            continue;
+        }
+        explore_all(known, buttons, new);
+    }
+}
+
 fn main() -> Result<()> {
     let filename = env::args().nth(1).expect("Filename should be set");
     let buttons = read_line(&filename)?
         .split_ascii_whitespace()
         .map(|input| input.try_into())
         .collect::<Result<Vec<Button>>>()?;
+
     let mut known = HashSet::new();
     explore(&mut known, &buttons, 0, 3);
     let sum: u32 = known.into_iter().sum();
-
     println!("Dec 5, part 1: {sum}");
+
+    let mut known = HashSet::new();
+    explore_all(&mut known, &buttons, 0);
+    let sum: u32 = known.into_iter().sum();
+    println!("Dec 5, part 2: {sum}");
 
     Ok(())
 }
