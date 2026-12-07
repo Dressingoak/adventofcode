@@ -50,24 +50,12 @@ fn resolve(locations: &mut HashMap<String, Instruction>, location: &str) -> (i32
     let (i, j) = match locations.get(location).cloned() {
         Some(Instruction::Position(i, j)) => (i, j),
         Some(Instruction::Offset(loc, i, j)) => {
-            let (k, l) = if let Some(Instruction::Position(k, l)) = locations.get(&loc).cloned() {
-                (k, l)
-            } else {
-                resolve(locations, &loc.to_string())
-            };
+            let (k, l) = resolve(locations, &loc);
             (k + i, l + j)
         }
         Some(Instruction::Halfway(a, b)) => {
-            let (a_i, a_j) = if let Some(Instruction::Position(k, l)) = locations.get(&a).cloned() {
-                (k, l)
-            } else {
-                resolve(locations, &a)
-            };
-            let (b_i, b_j) = if let Some(Instruction::Position(k, l)) = locations.get(&b).cloned() {
-                (k, l)
-            } else {
-                resolve(locations, &b)
-            };
+            let (a_i, a_j) = resolve(locations, &a);
+            let (b_i, b_j) = resolve(locations, &b);
             ((a_i + b_i) / 2, (a_j + b_j) / 2)
         }
         None => panic!("Cannot lookup non-existing key '{location}'"),
