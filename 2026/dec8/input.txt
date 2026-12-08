@@ -1,0 +1,3 @@
+Seed: rhkgtncq
+Password start: 1320
+Password length: 16
