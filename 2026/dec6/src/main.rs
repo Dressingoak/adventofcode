@@ -61,7 +61,7 @@ fn solve(connections: &mut HashMap<u32, HashSet<u32>>) -> (Vec<Vec<u32>>, u32) {
     (grid, center)
 }
 
-fn find(grid: &Vec<Vec<u32>>, id: u32) -> Option<(usize, usize)> {
+fn find(grid: &[Vec<u32>], id: u32) -> Option<(usize, usize)> {
     let sides = grid.len();
     for i in 0..sides {
         for j in 0..sides {
@@ -102,7 +102,7 @@ fn flip(grid: &mut Vec<Vec<u32>>) {
 }
 
 fn fix(
-    mut grid: &mut Vec<Vec<u32>>,
+    grid: &mut Vec<Vec<u32>>,
     id1: (usize, usize),
     id2: (usize, usize),
     id3: (usize, usize),
@@ -111,7 +111,7 @@ fn fix(
     let sides = grid.len();
     let mut steps = 1;
     loop {
-        let id1_grid = find(&grid, 1).unwrap();
+        let id1_grid = find(grid, 1).unwrap();
         let offset_i = id1.0.checked_sub(id1_grid.0);
         let offset_j = id1.1.checked_sub(id1_grid.1);
         if let Some(offset_i) = offset_i
@@ -131,9 +131,9 @@ fn fix(
             return (i + offset_i, j + offset_j);
         } else {
             if steps % 4 == 0 {
-                flip(&mut grid);
+                flip(grid);
             } else {
-                rotate(&mut grid);
+                rotate(grid);
             }
             steps += 1;
         }

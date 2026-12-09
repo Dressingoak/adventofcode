@@ -57,9 +57,7 @@ fn main() -> Result<()> {
     let seed: String;
     if let Some(Ok(line)) = lines_iter.next() {
         seed = line
-            .split_ascii_whitespace()
-            .skip(1)
-            .next()
+            .split_ascii_whitespace().nth(1)
             .unwrap()
             .to_string();
     } else {
@@ -68,9 +66,7 @@ fn main() -> Result<()> {
     let start: usize;
     if let Some(Ok(line)) = lines_iter.next() {
         start = line
-            .split_ascii_whitespace()
-            .skip(2)
-            .next()
+            .split_ascii_whitespace().nth(2)
             .unwrap()
             .parse()?;
     } else {
@@ -79,9 +75,7 @@ fn main() -> Result<()> {
     let length: usize;
     if let Some(Ok(line)) = lines_iter.next() {
         length = line
-            .split_ascii_whitespace()
-            .skip(2)
-            .next()
+            .split_ascii_whitespace().nth(2)
             .unwrap()
             .parse()?;
     } else {

@@ -160,8 +160,8 @@ fn main() -> Result<()> {
     println!("Dec 7, part 1: {i},{j}");
 
     let result = system.solve();
-    let x_i = result.get("X_i").unwrap().clone().round() as i32;
-    let x_j = result.get("X_j").unwrap().clone().round() as i32;
+    let x_i = (*result.get("X_i").unwrap()).round() as i32;
+    let x_j = (*result.get("X_j").unwrap()).round() as i32;
     println!("Dec 7, part 2: {x_i},{x_j}");
     Ok(())
 }
