@@ -25,5 +25,9 @@ members = [
     "2026/dec6",
     "2026/dec7",
     "2026/dec8",
+    "2026/dec9",
     "utils",
 ]
+
+[profile.release]
+overflow-checks = true
