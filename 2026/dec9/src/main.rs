@@ -1,50 +1,27 @@
 use anyhow::{Result, bail};
-use std::{collections::HashSet, env, fmt::Display};
+use std::{collections::HashMap, env, fmt::Display};
 use utils::read_lines;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum Direction {
-    Top,
-    Right,
-    Bottom,
-    Left,
-}
-
-impl Direction {
-    fn reverse(&self) -> Direction {
-        match self {
-            Self::Top => Self::Bottom,
-            Self::Right => Self::Left,
-            Self::Bottom => Self::Top,
-            Self::Left => Self::Right,
-        }
-    }
-}
-
-fn connections(x: char) -> HashSet<Direction> {
-    let v = match x {
-        '#' => vec![],
-        '|' => vec![Direction::Top, Direction::Bottom], 
-        '-' => vec![Direction::Left, Direction::Right], 
-        'F' => vec![Direction::Right, Direction::Bottom], 
-        '7' => vec![Direction::Left, Direction::Bottom], 
-        'L' => vec![Direction::Right, Direction::Top],
-        'J' => vec![Direction::Left, Direction::Top],
-        _ => panic!(),
-    };
-    v.into_iter().collect()
-}
-
-fn base_print_times(x: char) -> Option<u64> {
+const fn connections(x: char) -> [bool; 4] {
     match x {
-        '|' => Some(2),
-        '-' => Some(3),
-        'F' => Some(5),
-        '7' => Some(7),
-        'L' => Some(11),
-        'J' => Some(13),
-        _ => None,
+        '#' => [false; 4],
+        '|' => [true, false, true, false],
+        '-' => [false, true, false, true],
+        'F' => [false, true, true, false],
+        '7' => [false, false, true, true],
+        'L' => [true, true, false, false],
+        'J' => [true, false, false, true],
+        _ => panic!(),
     }
+}
+
+const fn alignable(x: char, other: char, dir: usize) -> bool {
+    if other == '.' {
+        return true;
+    }
+    let x_out = connections(x)[dir];
+    let other_in = connections(other)[(dir + 2) % 4];
+    !(x_out ^ other_in)
 }
 
 #[derive(Debug, Default)]
@@ -80,40 +57,30 @@ impl Mainboard {
         }
     }
 
-    fn placeable(&self, i: usize, j: usize) -> Option<char> {
+    fn placeable(&self, i: usize, j: usize) -> Option<Vec<char>> {
         if self.get(i, j) != Some('.') {
             return None;
         }
+        let adj: Vec<_> = (0..4)
+            .map(|dir| {
+                let other = match dir {
+                    0 if i > 0 => self.get(i - 1, j),
+                    1 => self.get(i, j + 1),
+                    2 => self.get(i + 1, j),
+                    3 if j > 0 => self.get(i, j - 1),
+                    _ => None,
+                }
+                .unwrap_or('#');
+                (dir, other)
+            })
+            .collect();
         let mut candidates = vec![];
         for x in ['|', '-', 'F', '7', 'L', 'J'] {
-            let conn = connections(x);
-            let mut all = true;
-            for dir in [Direction::Top, Direction::Right, Direction::Bottom, Direction::Left] {
-                let adj = match dir {
-                    Direction::Top if i > 0 => self.get(i-1, j),
-                    Direction::Right => self.get(i, j+1),
-                    Direction::Bottom => self.get(i+1, j),
-                    Direction::Left if j > 0 => self.get(i, j-1),
-                    _ => None,
-                }.unwrap_or('#');
-                if adj == '.' {
-                    continue;
-                }
-                let adj_conn: HashSet<_> = connections(adj).into_iter().map(|d| d.reverse()).collect();
-                if !((adj_conn.contains(&dir) && conn.contains(&dir)) || (!adj_conn.contains(&dir) && !conn.contains(&dir))) {
-                    all = false;
-                    break;
-                }
-            }
-            if all {
+            if adj.iter().all(|&(dir, other)| alignable(x, other, dir)) {
                 candidates.push(x);
             }
         }
-        if candidates.len() == 1 {
-            Some(candidates[0])
-        } else {
-            None
-        }
+        Some(candidates)
     }
 
     fn fix_traces(&mut self) {
@@ -121,13 +88,17 @@ impl Mainboard {
         loop {
             for i in 0..self.grid.len() {
                 for j in 0..self.grid[0].len() {
-                    if let Some(x) = self.placeable(i, j) {
-                        self.grid[i][j] = x;
-                        current += 1;
+                    match self.placeable(i, j) {
+                        None => continue,
+                        Some(v) => {
+                            if v.len() == 1 {
+                                self.grid[i][j] = v[0];
+                                current += 1;
+                            }
+                        }
                     }
                 }
             }
-            println!("Current: {current}");
             if current == 0 {
                 break;
             }
@@ -142,7 +113,15 @@ impl Mainboard {
                 let position_factor = (1 + i + j * 1000) as u64;
                 let cost = self
                     .get(i, j)
-                    .and_then(|x| base_print_times(x))
+                    .and_then(|x| match x {
+                        '|' => Some(2),
+                        '-' => Some(3),
+                        'F' => Some(5),
+                        '7' => Some(7),
+                        'L' => Some(11),
+                        'J' => Some(13),
+                        _ => None,
+                    })
                     .unwrap_or(0);
                 total += position_factor * cost
             }
