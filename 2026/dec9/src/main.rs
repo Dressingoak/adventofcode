@@ -83,6 +83,33 @@ impl Mainboard {
         Some(candidates)
     }
 
+    fn pipe_len_from(&self, start: (usize, usize)) -> usize {
+        let (mut i, mut j) = start;
+        let mut length = 0;
+        let init = self.get(i, j).expect("Out of bounds");
+        if init == '#' {
+            return 0;
+        }
+        let init_dir = connections(init).iter().enumerate().find_map(|(dir, &connects)| if connects {Some(dir)} else {None}).unwrap();
+        let mut current_dir = init_dir;
+        loop {
+            (i, j) = match current_dir {
+                    0 if i > 0 => (i - 1, j),
+                    1 => (i, j + 1),
+                    2 => (i + 1, j),
+                    3 if j > 0 =>(i, j - 1),
+                    _ => panic!(),
+                };
+            let nxt = self.get(i, j).unwrap();
+            length += 1;
+            if (i, j) == start {
+                break;
+            }
+            current_dir = connections(nxt).iter().enumerate().find_map(|(dir, &connects)| if (dir + 2) % 4 != current_dir && connects {Some(dir)} else {None}).unwrap();
+        };
+        length
+    }
+
     fn fix_traces(&mut self) {
         let mut current = 0;
         loop {
@@ -103,6 +130,80 @@ impl Mainboard {
                 break;
             }
             current = 0;
+        }
+    }
+
+    fn non_obstructions(&self) -> usize {
+        let rows = self.grid.len();
+        let cols = self.grid[0].len();
+        let size = rows * cols;
+        let obstructions: usize = self.grid.iter().map(|row| row.iter().filter(|&&c| c == '#').count()).sum();
+        size - obstructions
+    }
+
+    fn fix_traces_backtracking(&mut self) {
+        let mut stack = Vec::new();
+        loop {
+            let mut current_candidates: Option<((usize, usize), Vec<char>)> = None;
+            let mut free = 0;
+            let mut break_rows = false;
+            for i in 0..self.grid.len() {
+                if break_rows {
+                    break;
+                }
+                for j in 0..self.grid[0].len() {
+                    if self.grid[i][j] == '.' {
+                        if let Some(candidates) = self.placeable(i, j) {
+                            free += 1;
+                            if candidates.is_empty() {
+                                break_rows = true;
+                                current_candidates = None;
+                                break;
+                            }
+                            match current_candidates {
+                                Some(ref cur) if candidates.len() >= cur.1.len() => {}
+                                _ => current_candidates = Some(((i, j), candidates)),
+                            }
+                        }
+                    }
+                }
+            }
+            let fully_connected = if free == 0 {
+                let non_obstructions = self.non_obstructions();
+                let run = self.pipe_len_from((0, 0));
+                if run == non_obstructions {
+                    true
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            
+            if let Some(((i, j), mut candidates)) = current_candidates {
+                // Pick next
+                let placement = candidates.pop().expect(
+                    "Expected newly found candidates to always have atleast a single option",
+                );
+                self.grid[i][j] = placement;
+                stack.push(((i, j), candidates));
+            } else if (current_candidates.is_none() && free > 0) || (free == 0 && !fully_connected) {
+                // Backtrack
+                loop {
+                    let ((i, j), mut candidates) =
+                        stack.pop().expect("Stack exhausted, no solution found");
+                    if let Some(placement) = candidates.pop() {
+                        self.grid[i][j] = placement;
+                        stack.push(((i, j), candidates));
+                        break;
+                    } else {
+                        self.grid[i][j] = '.';
+                    }
+                }
+            } else {
+                // Finished
+                break;
+            }
         }
     }
 
@@ -154,6 +255,11 @@ fn main() -> Result<()> {
     // println!("{mainboard}");
     let time = mainboard.calculate_time();
     println!("Dec 9, part 1: {time}");
+
+    mainboard.fix_traces_backtracking();
+    // println!("{mainboard}");
+    let time = mainboard.calculate_time();
+    println!("Dec 9, part 2: {time}");
 
     Ok(())
 }
