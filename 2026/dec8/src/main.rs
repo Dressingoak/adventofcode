@@ -56,28 +56,19 @@ fn main() -> Result<()> {
     let mut lines_iter = read_lines(&filename)?;
     let seed: String;
     if let Some(Ok(line)) = lines_iter.next() {
-        seed = line
-            .split_ascii_whitespace().nth(1)
-            .unwrap()
-            .to_string();
+        seed = line.split_ascii_whitespace().nth(1).unwrap().to_string();
     } else {
         panic!()
     }
     let start: usize;
     if let Some(Ok(line)) = lines_iter.next() {
-        start = line
-            .split_ascii_whitespace().nth(2)
-            .unwrap()
-            .parse()?;
+        start = line.split_ascii_whitespace().nth(2).unwrap().parse()?;
     } else {
         panic!()
     }
     let length: usize;
     if let Some(Ok(line)) = lines_iter.next() {
-        length = line
-            .split_ascii_whitespace().nth(2)
-            .unwrap()
-            .parse()?;
+        length = line.split_ascii_whitespace().nth(2).unwrap().parse()?;
     } else {
         panic!()
     }
