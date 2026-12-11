@@ -1,6 +1,11 @@
 use anyhow::{Result, bail};
-use std::{collections::HashMap, env, fmt::Display};
+use std::{env, fmt::Display};
 use utils::read_lines;
+
+enum PipeTraversal {
+    Next { i: usize, j: usize, dir: usize },
+    Loop { length: usize },
+}
 
 const fn connections(x: char) -> [bool; 4] {
     match x {
@@ -83,31 +88,70 @@ impl Mainboard {
         Some(candidates)
     }
 
-    fn pipe_len_from(&self, start: (usize, usize)) -> usize {
-        let (mut i, mut j) = start;
-        let mut length = 0;
-        let init = self.get(i, j).expect("Out of bounds");
-        if init == '#' {
-            return 0;
-        }
-        let init_dir = connections(init).iter().enumerate().find_map(|(dir, &connects)| if connects {Some(dir)} else {None}).unwrap();
-        let mut current_dir = init_dir;
-        loop {
-            (i, j) = match current_dir {
-                    0 if i > 0 => (i - 1, j),
-                    1 => (i, j + 1),
-                    2 => (i + 1, j),
-                    3 if j > 0 =>(i, j - 1),
-                    _ => panic!(),
-                };
-            let nxt = self.get(i, j).unwrap();
-            length += 1;
-            if (i, j) == start {
+    fn find_next_empty(&self, start: Option<((usize, usize), usize)>) -> PipeTraversal {
+        let ((mut i, mut j), mut dir) = if let Some(s) = start {
+            s
+        } else {
+            let rows = self.grid.len();
+            let cols = self.grid[0].len();
+            let mut start = None;
+            for k in 0..(rows * cols) {
+                let (i, j) = (k / cols, k % cols);
+                let init = self.get(i, j).expect("Out of bounds");
+                if init == '#' {
+                    continue;
+                }
+                let dir = connections(init)
+                    .iter()
+                    .enumerate()
+                    .find_map(|(dir, &connects)| if connects { Some(dir) } else { None })
+                    .unwrap();
+                start = Some(((i, j), dir));
                 break;
             }
-            current_dir = connections(nxt).iter().enumerate().find_map(|(dir, &connects)| if (dir + 2) % 4 != current_dir && connects {Some(dir)} else {None}).unwrap();
+            match start {
+                Some(s) => s,
+                None => panic!(),
+            }
         };
-        length
+        let init = (i, j);
+        let mut length = 0;
+        loop {
+            (i, j) = match dir {
+                0 if i > 0 => (i - 1, j),
+                1 => (i, j + 1),
+                2 => (i + 1, j),
+                3 if j > 0 => (i, j - 1),
+                _ => panic!(),
+            };
+            let nxt = self.get(i, j).expect("Out of bounds");
+            if nxt == '.' {
+                return PipeTraversal::Next { i, j, dir };
+            }
+            length += 1;
+            if (i, j) == init {
+                break;
+            }
+            dir = connections(nxt)
+                .iter()
+                .enumerate()
+                .find_map(|(d, &connects)| {
+                    if (d + 2) % 4 != dir && connects {
+                        Some(d)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap();
+        }
+        PipeTraversal::Loop { length }
+    }
+
+    fn neighbours_ok(&self, i: usize, j: usize) -> bool {
+        // wrapping_sub gives usize::MAX at the edge, which get() treats as out of bounds -> placeable() is None
+        [(i.wrapping_sub(1), j), (i, j + 1), (i + 1, j), (i, j.wrapping_sub(1))]
+        .into_iter()
+        .all(|(a, b)| self.placeable(a, b).is_none_or(|c| !c.is_empty()))
     }
 
     fn fix_traces(&mut self) {
@@ -133,77 +177,84 @@ impl Mainboard {
         }
     }
 
-    fn non_obstructions(&self) -> usize {
+    fn expected_pipe_length(&self) -> usize {
         let rows = self.grid.len();
         let cols = self.grid[0].len();
         let size = rows * cols;
-        let obstructions: usize = self.grid.iter().map(|row| row.iter().filter(|&&c| c == '#').count()).sum();
+        let obstructions: usize = self
+            .grid
+            .iter()
+            .map(|row| row.iter().filter(|&&c| c == '#').count())
+            .sum();
         size - obstructions
     }
 
     fn fix_traces_backtracking(&mut self) {
-        let mut stack = Vec::new();
+        let mut stack: Vec<(((usize, usize), usize), Vec<char>)> = Vec::new();
+        let expected_pipe_length = self.expected_pipe_length();
+        let mut counter = 0;
         loop {
-            let mut current_candidates: Option<((usize, usize), Vec<char>)> = None;
-            let mut free = 0;
-            let mut break_rows = false;
-            for i in 0..self.grid.len() {
-                if break_rows {
-                    break;
-                }
-                for j in 0..self.grid[0].len() {
-                    if self.grid[i][j] == '.' {
-                        if let Some(candidates) = self.placeable(i, j) {
-                            free += 1;
-                            if candidates.is_empty() {
-                                break_rows = true;
-                                current_candidates = None;
-                                break;
-                            }
-                            match current_candidates {
-                                Some(ref cur) if candidates.len() >= cur.1.len() => {}
-                                _ => current_candidates = Some(((i, j), candidates)),
-                            }
-                        }
-                    }
-                }
+            if counter % 1_000_000 == 0 {
+                println!("{}", stack.len());
             }
-            let fully_connected = if free == 0 {
-                let non_obstructions = self.non_obstructions();
-                let run = self.pipe_len_from((0, 0));
-                if run == non_obstructions {
-                    true
-                } else {
-                    false
-                }
-            } else {
-                false
-            };
             
-            if let Some(((i, j), mut candidates)) = current_candidates {
+            let dead = stack
+            .last()
+            .is_some_and(|&(((i, j), _), _)| !self.neighbours_ok(i, j));
+
+            let current_candidates = if dead {
+                None // falls through to the Backtrack branch
+            } else {
+                let res = if let Some(&(((i, j), dir), _)) = stack.last() {
+                    let x = self.get(i, j).expect("Out of bounds");
+                    let dir = connections(x)
+                        .iter()
+                        .enumerate()
+                        .find_map(|(d, &connects)| {
+                            if (d + 2) % 4 != dir && connects {
+                                Some(d)
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap();
+                    self.find_next_empty(Some(((i, j), dir)))
+                } else {
+                    self.find_next_empty(None)
+                };
+                match res {
+                    PipeTraversal::Next { i, j, dir } => {
+                        Some((((i, j), dir), self.placeable(i, j).unwrap()))
+                    }
+                    PipeTraversal::Loop { length } if length < expected_pipe_length => None,
+                    PipeTraversal::Loop { length } if length == expected_pipe_length => {
+                        // Finished
+                        break;
+                    }
+                    _ => panic!(),
+                }
+            };
+            if let Some((((i, j), dir), mut candidates)) = current_candidates
+                && let Some(placement) = candidates.pop()
+            {
                 // Pick next
-                let placement = candidates.pop().expect(
-                    "Expected newly found candidates to always have atleast a single option",
-                );
                 self.grid[i][j] = placement;
-                stack.push(((i, j), candidates));
-            } else if (current_candidates.is_none() && free > 0) || (free == 0 && !fully_connected) {
+                stack.push((((i, j), dir), candidates));
+            } else {
                 // Backtrack
                 loop {
-                    let ((i, j), mut candidates) =
+                    let (((i, j), dir), mut candidates) =
                         stack.pop().expect("Stack exhausted, no solution found");
                     if let Some(placement) = candidates.pop() {
                         self.grid[i][j] = placement;
-                        stack.push(((i, j), candidates));
+                        stack.push((((i, j), dir), candidates));
                         break;
                     } else {
                         self.grid[i][j] = '.';
                     }
                 }
-            } else {
-                // Finished
-                break;
             }
+            counter += 1
         }
     }
 
