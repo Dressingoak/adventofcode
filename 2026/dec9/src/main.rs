@@ -6,11 +6,6 @@ use std::{
 };
 use utils::read_lines;
 
-enum PipeTraversal {
-    Next { i: usize, j: usize, dir: usize },
-    Loop { length: usize },
-}
-
 const fn connections(x: char) -> [bool; 4] {
     match x {
         '#' => [false; 4],
@@ -244,7 +239,7 @@ impl Mainboard {
             let (ii, jj) = (k / cols, k % cols);
             let c = self.get(ii, jj).unwrap();
             // for (&(ii, jj), &c) in self {
-            if checked.contains(&(ii, jj)) || c == '.'|| c == '#' {
+            if checked.contains(&(ii, jj)) || c == '.' || c == '#' {
                 continue;
             }
             let mut dir = connections(c)
@@ -311,7 +306,7 @@ impl Mainboard {
             .map(|(i, j)| ((i, j), self.placeable_with_overlay(i, j, &pool).unwrap()))
             .min_by(|(_, v1), (_, v2)| v1.len().cmp(&v2.len()));
         match candidate {
-            Some((_, v)) if v.len() == 0 => vec![],
+            Some((_, v)) if v.is_empty() => vec![],
             Some((p, v)) => v
                 .into_iter()
                 .flat_map(|c| {
@@ -328,12 +323,21 @@ impl Mainboard {
         }
     }
 
-    fn solve_inner(&self, pool_candidates: &[Vec<HashMap<(usize, usize), char>>], expected_pipe_length: usize, used: Vec<usize>) -> Vec<(Self, Vec<usize>)> {
-        let candidate = pool_candidates.iter().enumerate().filter(|(i, _)| !used.contains(i)).min_by(|(_, a), (_, b)| a.len().cmp(&b.len()));
+    fn solve_inner(
+        &self,
+        pool_candidates: &[Vec<HashMap<(usize, usize), char>>],
+        expected_pipe_length: usize,
+        used: Vec<usize>,
+    ) -> Vec<(Self, Vec<usize>)> {
+        let candidate = pool_candidates
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !used.contains(i))
+            .min_by(|(_, a), (_, b)| a.len().cmp(&b.len()));
         match candidate {
-            Some((_, v)) if v.len() == 0 => vec![],
+            Some((_, v)) if v.is_empty() => vec![],
             Some((p, v)) => v
-                .into_iter()
+                .iter()
                 .flat_map(|pool| {
                     let mut board = self.clone();
                     for (&(i, j), &c) in pool {
@@ -344,7 +348,9 @@ impl Mainboard {
                         _ => {
                             let mut used = used.clone();
                             used.push(p);
-                            board.solve_inner(pool_candidates, expected_pipe_length, used).into_iter()
+                            board
+                                .solve_inner(pool_candidates, expected_pipe_length, used)
+                                .into_iter()
                         }
                     }
                 })
@@ -364,77 +370,6 @@ impl Mainboard {
         } else {
             bail!("Could not solve the mainboard uniquely")
         }
-    }
-
-    fn find_next_empty(&self, start: Option<((usize, usize), usize)>) -> PipeTraversal {
-        let ((mut i, mut j), mut dir) = if let Some(s) = start {
-            s
-        } else {
-            let rows = self.grid.len();
-            let cols = self.grid[0].len();
-            let mut start = None;
-            for k in 0..(rows * cols) {
-                let (i, j) = (k / cols, k % cols);
-                let init = self.get(i, j).expect("Out of bounds");
-                if init == '#' {
-                    continue;
-                }
-                let dir = connections(init)
-                    .iter()
-                    .enumerate()
-                    .find_map(|(dir, &connects)| if connects { Some(dir) } else { None })
-                    .unwrap();
-                start = Some(((i, j), dir));
-                break;
-            }
-            match start {
-                Some(s) => s,
-                None => panic!(),
-            }
-        };
-        let init = (i, j);
-        let mut length = 0;
-        loop {
-            (i, j) = match dir {
-                0 if i > 0 => (i - 1, j),
-                1 => (i, j + 1),
-                2 => (i + 1, j),
-                3 if j > 0 => (i, j - 1),
-                _ => panic!(),
-            };
-            let nxt = self.get(i, j).expect("Out of bounds");
-            if nxt == '.' {
-                return PipeTraversal::Next { i, j, dir };
-            }
-            length += 1;
-            if (i, j) == init {
-                break;
-            }
-            dir = connections(nxt)
-                .iter()
-                .enumerate()
-                .find_map(|(d, &connects)| {
-                    if (d + 2) % 4 != dir && connects {
-                        Some(d)
-                    } else {
-                        None
-                    }
-                })
-                .unwrap();
-        }
-        PipeTraversal::Loop { length }
-    }
-
-    fn neighbours_ok(&self, i: usize, j: usize) -> bool {
-        // wrapping_sub gives usize::MAX at the edge, which get() treats as out of bounds -> placeable() is None
-        [
-            (i.wrapping_sub(1), j),
-            (i, j + 1),
-            (i + 1, j),
-            (i, j.wrapping_sub(1)),
-        ]
-        .into_iter()
-        .all(|(a, b)| self.placeable(a, b).is_none_or(|c| !c.is_empty()))
     }
 
     fn fix_traces(&mut self) {
@@ -470,75 +405,6 @@ impl Mainboard {
             .map(|row| row.iter().filter(|&&c| c == '#').count())
             .sum();
         size - obstructions
-    }
-
-    fn fix_traces_backtracking(&mut self) {
-        let mut stack: Vec<(((usize, usize), usize), Vec<char>)> = Vec::new();
-        let expected_pipe_length = self.expected_pipe_length();
-        let mut counter = 0;
-        loop {
-            if counter % 1_000_000 == 0 {
-                println!("{}", stack.len());
-            }
-
-            let dead = stack
-                .last()
-                .is_some_and(|&(((i, j), _), _)| !self.neighbours_ok(i, j));
-
-            let current_candidates = if dead {
-                None // falls through to the Backtrack branch
-            } else {
-                let res = if let Some(&(((i, j), dir), _)) = stack.last() {
-                    let x = self.get(i, j).expect("Out of bounds");
-                    let dir = connections(x)
-                        .iter()
-                        .enumerate()
-                        .find_map(|(d, &connects)| {
-                            if (d + 2) % 4 != dir && connects {
-                                Some(d)
-                            } else {
-                                None
-                            }
-                        })
-                        .unwrap();
-                    self.find_next_empty(Some(((i, j), dir)))
-                } else {
-                    self.find_next_empty(None)
-                };
-                match res {
-                    PipeTraversal::Next { i, j, dir } => {
-                        Some((((i, j), dir), self.placeable(i, j).unwrap()))
-                    }
-                    PipeTraversal::Loop { length } if length < expected_pipe_length => None,
-                    PipeTraversal::Loop { length } if length == expected_pipe_length => {
-                        // Finished
-                        break;
-                    }
-                    _ => panic!(),
-                }
-            };
-            if let Some((((i, j), dir), mut candidates)) = current_candidates
-                && let Some(placement) = candidates.pop()
-            {
-                // Pick next
-                self.grid[i][j] = placement;
-                stack.push((((i, j), dir), candidates));
-            } else {
-                // Backtrack
-                loop {
-                    let (((i, j), dir), mut candidates) =
-                        stack.pop().expect("Stack exhausted, no solution found");
-                    if let Some(placement) = candidates.pop() {
-                        self.grid[i][j] = placement;
-                        stack.push((((i, j), dir), candidates));
-                        break;
-                    } else {
-                        self.grid[i][j] = '.';
-                    }
-                }
-            }
-            counter += 1
-        }
     }
 
     fn calculate_time(&self) -> u64 {
