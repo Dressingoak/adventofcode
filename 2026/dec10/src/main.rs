@@ -84,7 +84,7 @@ where
     let mut current_region = Region::default();
     let mut i = 0;
     for l in lines {
-        if l == "" {
+        if l.is_empty() {
             let mut new_region = Region::default();
             swap(&mut current_region, &mut new_region);
             regions.push(new_region);
@@ -140,10 +140,7 @@ fn main() -> Result<()> {
         lines.push(line);
     }
     let regions = parse(lines.iter().map(|l| l.as_str()));
-    let product = regions
-        .iter()
-        .map(|region| navigate(region))
-        .fold(1, |acc, cost| acc * cost);
+    let product = regions.iter().map(navigate).product::<u64>();
     println!("Dec 10, part 1: {product}");
 
     Ok(())
