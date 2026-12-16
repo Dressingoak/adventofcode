@@ -1,7 +1,8 @@
 use anyhow::{Result, bail};
-use std::{collections::HashSet, env};
+use std::env;
 use utils::read_lines;
 
+#[derive(Debug, Clone, Copy)]
 enum Instruction {
     AccEqualAccPlusX {
         x: i64,
@@ -37,41 +38,141 @@ impl Instruction {
         }
     }
 
-    fn invert(&self, acc: i64) -> Vec<i64> {
-        match self {
+    fn invert(&self, acc: Interval) -> Vec<Interval> {
+        match *self {
             Self::AccEqualAccPlusX {
                 x,
-                modifier: Some(cond),
-            } => {
-                let c1 = Some(acc).filter(|x| !cond.evaluate(*x));
-                let c2 = Some(acc - *x).filter(|x| cond.evaluate(*x));
-                [c1, c2].into_iter().flat_map(|x| x).collect()
-            }
+                modifier: Some(Conditional::IfAccLessThan { y }),
+            } => [
+                acc.plus(-x).filter(Conditional::IfAccLessThan { y }),
+                acc.filter(Conditional::IfAccGreaterThan { y: y - 1 }),
+            ],
+            Self::AccEqualAccPlusX {
+                x,
+                modifier: Some(Conditional::IfAccGreaterThan { y }),
+            } => [
+                acc.plus(-x).filter(Conditional::IfAccGreaterThan { y }),
+                acc.filter(Conditional::IfAccLessThan { y: y + 1 }),
+            ],
+            Self::AccEqualAccPlusX { x, modifier: None } => [Some(acc.plus(-x)), None],
+
             Self::AccEqualXMinusAcc {
                 x,
-                modifier: Some(cond),
-            } => {
-                let c1 = Some(acc).filter(|x| !cond.evaluate(*x));
-                let c2 = Some(*x - acc).filter(|x| cond.evaluate(*x));
-                [c1, c2].into_iter().flat_map(|x| x).collect()
-            }
-            Self::AccEqualAccPlusX { x, .. } => vec![acc - *x],
-            Self::AccEqualXMinusAcc { x, .. } => vec![*x - acc],
+                modifier: Some(Conditional::IfAccLessThan { y }),
+            } => [
+                acc.neg().plus(x).filter(Conditional::IfAccLessThan { y }),
+                acc.filter(Conditional::IfAccGreaterThan { y: y - 1 }),
+            ],
+            Self::AccEqualXMinusAcc {
+                x,
+                modifier: Some(Conditional::IfAccGreaterThan { y }),
+            } => [
+                acc.neg()
+                    .plus(x)
+                    .filter(Conditional::IfAccGreaterThan { y }),
+                acc.filter(Conditional::IfAccLessThan { y: y + 1 }),
+            ],
+            Self::AccEqualXMinusAcc { x, modifier: None } => [Some(acc.neg().plus(x)), None],
         }
+        .into_iter()
+        .flat_map(|x| x)
+        .collect()
     }
 }
 
+#[derive(Debug, Clone, Copy)]
 enum Conditional {
     IfAccLessThan { y: i64 },
     IfAccGreaterThan { y: i64 },
 }
 
-impl Conditional {
-    fn evaluate(&self, value: i64) -> bool {
-        match self {
-            Self::IfAccLessThan { y } => value < *y,
-            Self::IfAccGreaterThan { y } => value > *y,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Interval {
+    start: i64,
+    end: i64,
+}
+
+impl Interval {
+    fn new(start: i64, end: i64) -> Self {
+        Interval { start, end }
+    }
+
+    fn point(value: i64) -> Self {
+        Interval {
+            start: value,
+            end: value + 1,
         }
+    }
+
+    fn filter(self, condition: Conditional) -> Option<Self> {
+        let Interval { start, end } = self;
+        match condition {
+            Conditional::IfAccLessThan { y } => Interval::new(start, y.min(end)).validate(),
+            Conditional::IfAccGreaterThan { y } => Interval::new(start.max(y + 1), end).validate(),
+        }
+    }
+
+    fn validate(self) -> Option<Self> {
+        let Interval { start, end } = self;
+        if end - start > 0 { Some(self) } else { None }
+    }
+
+    fn plus(self, value: i64) -> Self {
+        let Interval { start, end } = self;
+        Interval::new(start + value, end + value)
+    }
+
+    fn neg(self) -> Self {
+        let Interval { start, end } = self;
+        Interval::new(-end + 1, -start + 1)
+    }
+
+    fn len(&self) -> usize {
+        let Interval { start, end } = self;
+        (end - start) as usize
+    }
+
+    fn merge(self, other: Self) -> Option<Self> {
+        let (a, b) = if self <= other {
+            (self, other)
+        } else {
+            (other, self)
+        };
+        if b.start <= a.end {
+            Some(Interval::new(a.start, a.end.max(b.end)))
+        } else {
+            None
+        }
+    }
+}
+
+#[derive(Debug, Default, Clone)]
+struct IntervalSet {
+    intervals: Vec<Interval>,
+}
+
+impl IntervalSet {
+    fn push(&mut self, mut interval: Interval) {
+        self.intervals.retain(|cur| match cur.merge(interval) {
+            Some(merged) => {
+                interval = merged;
+                false
+            }
+            None => true,
+        });
+        self.intervals.push(interval);
+        self.intervals.sort();
+    }
+
+    fn len(&self) -> usize {
+        self.intervals.len()
+    }
+
+    fn size(&self) -> usize {
+        self.intervals
+            .iter()
+            .map(|i| i.len())
+            .fold(0, |acc, cur| acc + cur)
     }
 }
 
@@ -107,18 +208,6 @@ fn parse(input: &str) -> Result<Instruction> {
     Ok(res)
 }
 
-fn recurse(instructions: &[Instruction], i: usize, value: i64) -> usize {
-    if i == instructions.len() {
-        1
-    } else {
-        let mut count = 0;
-        for value in instructions[i].invert(value) {
-            count += recurse(instructions, i + 1, value)
-        }
-        count
-    }
-}
-
 fn main() -> Result<()> {
     let filename = env::args().nth(1).expect("Filename should be set");
     let mut instructions = vec![];
@@ -131,20 +220,22 @@ fn main() -> Result<()> {
     println!("Dec 11, part 1: {acc}");
 
     instructions.reverse();
-    let mut acc = HashSet::new();
-    acc.insert(2026);
-    println!("0/{}: {:?}", instructions.len(), acc);
-    // // let acc = instructions.iter().fold(acc, |acc, ins| acc.into_iter().flat_map(|acc| ins.invert(acc)).collect());
+    let mut acc = IntervalSet::default();
+    acc.push(Interval::point(2026));
+    println!("0/{}: {:?}", instructions.len(), acc.len());
     for i in 0..instructions.len() {
-        acc = acc
-            .into_iter()
-            .flat_map(|acc| instructions[i].invert(acc))
+        let intervals: Vec<Interval> = acc
+            .intervals
+            .iter()
+            .flat_map(|&acc| instructions[i].invert(acc))
             .collect();
-        println!("{}/{}: {:?}", i + 1, instructions.len(), acc);
+        acc = IntervalSet::default();
+        intervals
+            .into_iter()
+            .for_each(|interval| acc.push(interval));
+        println!("{}/{}: {:?}", i + 1, instructions.len(), acc.len());
     }
-    println!("Dec 11, part 2: {}", acc.len());
-    let count = recurse(&instructions, 0, 2026);
-    println!("Dec 11, part 2: {}", count);
+    println!("Dec 11, part 2: {}", acc.size());
 
     Ok(())
 }
